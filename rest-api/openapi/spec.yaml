@@ -25762,6 +25762,8 @@ components:
       examples:
         - id: ded96bdf-905e-40dd-8a58-3472aab60042
           name: partition-east-gpu
+          labels:
+            workload: training
           description: Partition for model training Instances
           siteId: 60189e9c-7d12-438c-b9ca-6998d9c364b1
           tenantId: f97df110-f4de-492e-8849-4a6af68026b0
@@ -25784,6 +25786,9 @@ components:
           minLength: 2
           maxLength: 256
           description: Name of the NVLink Logical Partition
+        labels:
+          $ref: '#/components/schemas/Labels'
+          description: String key-value pairs describing NVLink Logical Partition labels
         description:
           type:
             - string
@@ -25847,6 +25852,8 @@ components:
       type: object
       examples:
         - name: partition-east-gpu
+          labels:
+            workload: training
           siteId: 69dae3c8-3554-4a1f-b391-858c6dc47fff
       description: Request data to create an NVLink Logical Partition
       properties:
@@ -25855,6 +25862,11 @@ components:
           minLength: 2
           maxLength: 256
           description: Name of the NVLink Logical Partition to create
+        labels:
+          oneOf:
+            - $ref: '#/components/schemas/Labels'
+            - type: 'null'
+          description: String key-value pairs describing NVLink Logical Partition labels
         description:
           type:
             - string
@@ -25872,6 +25884,8 @@ components:
       type: object
       examples:
         - name: partition-east-gpu
+          labels:
+            workload: training
           description: NVLink Logical Partition for model training Instances
       description: Request data to update an NVLink Logical Partition
       properties:
@@ -25882,6 +25896,11 @@ components:
           minLength: 2
           maxLength: 256
           description: Updated name for the NVLink Logical Partition
+        labels:
+          oneOf:
+            - $ref: '#/components/schemas/Labels'
+            - type: 'null'
+          description: Update labels of the NVLink Logical Partition. The supplied map replaces all stored labels; an empty object clears them, while omission preserves them
         description:
           type:
             - string

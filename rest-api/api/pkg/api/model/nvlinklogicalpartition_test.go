@@ -29,8 +29,13 @@ func TestAPINVLinkLogicalPartitionCreateRequest_Validate(t *testing.T) {
 		},
 		{
 			desc:      "ok when all fields are provided",
-			obj:       APINVLinkLogicalPartitionCreateRequest{Name: "test", Description: cutil.GetPtr("test"), SiteID: uuid.New().String()},
+			obj:       APINVLinkLogicalPartitionCreateRequest{Name: "test", Description: cutil.GetPtr("test"), SiteID: uuid.New().String(), Labels: map[string]string{"workload": "training"}},
 			expectErr: false,
+		},
+		{
+			desc:      "rejects invalid labels",
+			obj:       APINVLinkLogicalPartitionCreateRequest{Name: "test", SiteID: uuid.New().String(), Labels: map[string]string{"": "training"}},
+			expectErr: true,
 		},
 		{
 			desc:      "error when required fields are not provided",
@@ -118,6 +123,9 @@ func TestAPINVLinkLogicalPartitionUpdateRequest_Validate(t *testing.T) {
 			obj:       APINVLinkLogicalPartitionUpdateRequest{Name: cutil.GetPtr("updatedname"), Description: cutil.GetPtr("updated")},
 			expectErr: false,
 		},
+		{desc: "labels only", obj: APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{"workload": "training"}}},
+		{desc: "clear labels", obj: APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{}}},
+		{desc: "invalid labels", obj: APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{"": "training"}}, expectErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -156,6 +164,7 @@ func TestAPINVLinkLogicalPartitionNew(t *testing.T) {
 	dbNLP := &cdbm.NVLinkLogicalPartition{
 		ID:          uuid.New(),
 		Name:        "test-nvl-partition",
+		Labels:      cdbm.Labels{"workload": "training"},
 		Description: cutil.GetPtr("test"),
 		SiteID:      uuid.New(),
 		TenantID:    uuid.New(),
@@ -191,6 +200,7 @@ func TestAPINVLinkLogicalPartitionNew(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			got := NewAPINVLinkLogicalPartition(tc.dbNLP, tc.dbVpcs, tc.dbNLPInterfaces, tc.dbSds)
 			assert.Equal(t, tc.dbNLP.ID.String(), got.ID)
+			assert.EqualValues(t, tc.dbNLP.Labels, got.Labels)
 			assert.Equal(t, tc.dbVpcs[0].Name, got.Vpcs[0].Name)
 		})
 	}

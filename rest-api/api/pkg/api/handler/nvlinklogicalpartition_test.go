@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -111,7 +112,7 @@ func TestNVLinkLogicalPartitionHandler_Create(t *testing.T) {
 	al2 := testBuildAllocation(t, dbSession, site3, tn1, "test-allocation-2", tnu1)
 	assert.NotNil(t, al2)
 
-	nvllpObj := model.APINVLinkLogicalPartitionCreateRequest{Name: "test-nvllp-1", Description: cutil.GetPtr("test"), SiteID: site1.ID.String()}
+	nvllpObj := model.APINVLinkLogicalPartitionCreateRequest{Name: "test-nvllp-1", Description: cutil.GetPtr("test"), SiteID: site1.ID.String(), Labels: map[string]string{"workload": "training"}}
 	okBody, err := json.Marshal(nvllpObj)
 	assert.Nil(t, err)
 
@@ -368,6 +369,7 @@ func TestNVLinkLogicalPartitionHandler_Create(t *testing.T) {
 				err := json.Unmarshal(rec.Body.Bytes(), rsp)
 				assert.Nil(t, err)
 				// validate response fields
+				assert.EqualValues(t, tc.reqBodyModel.Labels, rsp.Labels)
 				assert.Equal(t, len(rsp.StatusHistory), 2)
 				assert.Equal(t, rsp.Name, tc.reqBodyModel.Name)
 				if tc.reqBodyModel.Description != nil {
@@ -375,9 +377,16 @@ func TestNVLinkLogicalPartitionHandler_Create(t *testing.T) {
 				}
 				assert.Equal(t, rsp.Status, cdbm.NVLinkLogicalPartitionStatusReady)
 
+				stored, getErr := cdbm.NewNVLinkLogicalPartitionDAO(tc.fields.dbSession).GetByID(ctx, nil, uuid.MustParse(rsp.ID), nil)
+				require.NoError(t, getErr)
+				assert.EqualValues(t, tc.reqBodyModel.Labels, stored.Labels)
+
 				if len(tsc.Calls) > 0 {
 					req := tsc.Calls[0].Arguments[3].(*corev1.NVLinkLogicalPartitionCreationRequest)
 					assert.Equal(t, req.Config.Metadata.Name, tc.reqBodyModel.Name)
+					var sentLabels cdbm.Labels
+					sentLabels.FromProto(req.Config.Metadata.Labels)
+					assert.EqualValues(t, tc.reqBodyModel.Labels, sentLabels)
 					if tc.reqBodyModel.Description != nil {
 						assert.Equal(t, *tc.reqBodyModel.Description, req.Config.Metadata.Description)
 					}
@@ -456,6 +465,8 @@ func TestNVLinkLogicalPartitionHandler_Update(t *testing.T) {
 	nvllp5 := testBuildNVLinkLogicalPartition(t, dbSession, "test-nvllp-5", cutil.GetPtr("preserved-for-nico"), tnOrg1, site1, tn1, cutil.GetPtr(cdbm.NVLinkLogicalPartitionStatusPending), false)
 	assert.NotNil(t, nvllp5)
 
+	nvllpLabels := testBuildNVLinkLogicalPartition(t, dbSession, "label-patches", cutil.GetPtr("keep description"), tnOrg1, site1, tn1, cutil.GetPtr(cdbm.NVLinkLogicalPartitionStatusReady), false)
+
 	noupdateObj := model.APINVLinkLogicalPartitionUpdateRequest{Name: cutil.GetPtr("test-nvllp-1"), Description: cutil.GetPtr("Test NVLink Logical Partition")}
 	noupdateBody, err := json.Marshal(noupdateObj)
 	assert.Nil(t, err)
@@ -531,6 +542,7 @@ func TestNVLinkLogicalPartitionHandler_Update(t *testing.T) {
 		nvllpID                         string
 		user                            *cdbm.User
 		expectedStatus                  int
+		expectedLabels                  map[string]string
 		expectedName                    bool
 		verifyChildSpanner              bool
 		verifyTemporalCall              bool
@@ -714,10 +726,89 @@ func TestNVLinkLogicalPartitionHandler_Update(t *testing.T) {
 			expectedStatus:     http.StatusInternalServerError,
 			verifyChildSpanner: true,
 		},
+		{
+			fields:                   fields{dbSession: dbSession, tc: tsc, cfg: cfg},
+			name:                     "success with labels-only update",
+			nvllpID:                  nvllpLabels.ID.String(),
+			reqOrgName:               tnOrg1,
+			reqBody:                  []byte(`{"labels":{"workload":"training"}}`),
+			reqBodyModel:             &model.APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{"workload": "training"}},
+			user:                     tnu1,
+			expectedStatus:           http.StatusOK,
+			expectedLabels:           map[string]string{"workload": "training"},
+			expectedNICoMetadataName: nvllpLabels.Name,
+			verifyTemporalCall:       true,
+		},
+		{
+			fields:                   fields{dbSession: dbSession, tc: tsc, cfg: cfg},
+			name:                     "success preserves omitted labels",
+			nvllpID:                  nvllpLabels.ID.String(),
+			reqOrgName:               tnOrg1,
+			reqBody:                  []byte(`{"description":"changed"}`),
+			reqBodyModel:             &model.APINVLinkLogicalPartitionUpdateRequest{Description: cutil.GetPtr("changed")},
+			user:                     tnu1,
+			expectedStatus:           http.StatusOK,
+			expectedLabels:           map[string]string{"workload": "training"},
+			expectedNICoMetadataName: nvllpLabels.Name,
+			verifyTemporalCall:       true,
+		},
+		{
+			fields:                   fields{dbSession: dbSession, tc: tsc, cfg: cfg},
+			name:                     "success preserves null labels",
+			nvllpID:                  nvllpLabels.ID.String(),
+			reqOrgName:               tnOrg1,
+			reqBody:                  []byte(`{"labels":null}`),
+			reqBodyModel:             &model.APINVLinkLogicalPartitionUpdateRequest{},
+			user:                     tnu1,
+			expectedStatus:           http.StatusOK,
+			expectedLabels:           map[string]string{"workload": "training"},
+			expectedNICoMetadataName: nvllpLabels.Name,
+			verifyTemporalCall:       false,
+		},
+		{
+			fields:                   fields{dbSession: dbSession, tc: tsc, cfg: cfg},
+			name:                     "success replaces labels",
+			nvllpID:                  nvllpLabels.ID.String(),
+			reqOrgName:               tnOrg1,
+			reqBody:                  []byte(`{"labels":{"owner":"tenant"}}`),
+			reqBodyModel:             &model.APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{"owner": "tenant"}},
+			user:                     tnu1,
+			expectedStatus:           http.StatusOK,
+			expectedLabels:           map[string]string{"owner": "tenant"},
+			expectedNICoMetadataName: nvllpLabels.Name,
+			verifyTemporalCall:       true,
+		},
+		{
+			fields:                   fields{dbSession: dbSession, tc: tsc, cfg: cfg},
+			name:                     "error with invalid labels",
+			nvllpID:                  nvllpLabels.ID.String(),
+			reqOrgName:               tnOrg1,
+			reqBody:                  []byte(`{"labels":{"":"invalid"}}`),
+			reqBodyModel:             &model.APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{"": "invalid"}},
+			user:                     tnu1,
+			expectedStatus:           http.StatusBadRequest,
+			expectedLabels:           map[string]string{"owner": "tenant"},
+			expectedNICoMetadataName: nvllpLabels.Name,
+			verifyTemporalCall:       false,
+		},
+		{
+			fields:                   fields{dbSession: dbSession, tc: tsc, cfg: cfg},
+			name:                     "success clears labels",
+			nvllpID:                  nvllpLabels.ID.String(),
+			reqOrgName:               tnOrg1,
+			reqBody:                  []byte(`{"labels":{}}`),
+			reqBodyModel:             &model.APINVLinkLogicalPartitionUpdateRequest{Labels: map[string]string{}},
+			user:                     tnu1,
+			expectedStatus:           http.StatusOK,
+			expectedLabels:           map[string]string{},
+			expectedNICoMetadataName: nvllpLabels.Name,
+			verifyTemporalCall:       true,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			callsBefore := len(tsc.Calls)
 			// Setup echo server/context
 			e := echo.New()
 			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(tc.reqBody))
@@ -745,10 +836,22 @@ func TestNVLinkLogicalPartitionHandler_Update(t *testing.T) {
 			err := uibph.Handle(ec)
 			assert.Nil(t, err)
 			assert.Equal(t, tc.expectedStatus, rec.Code)
+			if tc.expectedLabels != nil && rec.Code == http.StatusBadRequest {
+				assert.Len(t, tsc.Calls, callsBefore)
+			}
+			if tc.expectedLabels != nil {
+				stored, getErr := cdbm.NewNVLinkLogicalPartitionDAO(tc.fields.dbSession).GetByID(ctx, nil, nvllpLabels.ID, nil)
+				require.NoError(t, getErr)
+				assert.EqualValues(t, tc.expectedLabels, stored.Labels)
+			}
 			if rec.Code == http.StatusOK {
 				rsp := &model.APINVLinkLogicalPartition{}
 				err := json.Unmarshal(rec.Body.Bytes(), rsp)
 				assert.Nil(t, err)
+				if tc.expectedLabels != nil {
+					assert.EqualValues(t, tc.expectedLabels, rsp.Labels)
+					assert.Equal(t, nvllpLabels.Name, rsp.Name)
+				}
 				if tc.reqBodyModel.Name != nil {
 					assert.Equal(t, *tc.reqBodyModel.Name, rsp.Name)
 				}
@@ -757,8 +860,7 @@ func TestNVLinkLogicalPartitionHandler_Update(t *testing.T) {
 				}
 
 				var updateReq *corev1.NVLinkLogicalPartitionUpdateRequest
-				for i := len(tsc.Calls) - 1; i >= 0; i-- {
-					call := tsc.Calls[i]
+				for _, call := range tsc.Calls[callsBefore:] {
 					if call.Method == "ExecuteWorkflow" && len(call.Arguments) > 3 {
 						if wfName, ok := call.Arguments[2].(string); ok && wfName == "UpdateNVLinkLogicalPartition" {
 							updateReq, _ = call.Arguments[3].(*corev1.NVLinkLogicalPartitionUpdateRequest)
@@ -772,6 +874,13 @@ func TestNVLinkLogicalPartitionHandler_Update(t *testing.T) {
 				} else {
 					require.Nil(t, updateReq, "UpdateNVLinkLogicalPartition workflow should not have been called")
 					return
+				}
+
+				if tc.expectedLabels != nil {
+					var labels cdbm.Labels
+					labels.FromProto(updateReq.Config.Metadata.Labels)
+					assert.True(t, maps.Equal(tc.expectedLabels, labels))
+					assert.Equal(t, tc.expectedNICoMetadataName, updateReq.Config.Metadata.Name)
 				}
 
 				if tc.reqBodyModel.Description != nil || tc.reqBodyModel.Name != nil {
@@ -883,11 +992,16 @@ func TestNVLinkLogicalPartitionHandler_GetAll(t *testing.T) {
 	nvllps := []cdbm.NVLinkLogicalPartition{}
 
 	for i := 0; i < totalCount; i++ {
+		var labels map[string]string
+		if i == 0 {
+			labels = map[string]string{"workload": "training"}
+		}
 		nvllp, err := nvllpDAO.Create(
 			ctx,
 			nil,
 			cdbm.NVLinkLogicalPartitionCreateInput{
 				Name:        fmt.Sprintf("test-nvllp-%02d", i),
+				Labels:      labels,
 				Description: cutil.GetPtr("test"),
 				TenantOrg:   tnOrg1,
 				SiteID:      site1.ID,
@@ -1153,6 +1267,28 @@ func TestNVLinkLogicalPartitionHandler_GetAll(t *testing.T) {
 			expectedCnt:    0,
 			expectedTotal:  cutil.GetPtr(0),
 		},
+		{
+			name:               "success when searching by label key",
+			reqOrgName:         tnOrg1,
+			user:               tnu1,
+			querySiteID:        cutil.GetPtr(site1.ID.String()),
+			querySearch:        cutil.GetPtr("workload"),
+			expectedStatus:     http.StatusOK,
+			expectedCnt:        1,
+			expectedTotal:      cutil.GetPtr(1),
+			expectedFirstEntry: &nvllps[0],
+		},
+		{
+			name:               "success when searching by label value",
+			reqOrgName:         tnOrg1,
+			user:               tnu1,
+			querySiteID:        cutil.GetPtr(site1.ID.String()),
+			querySearch:        cutil.GetPtr("training"),
+			expectedStatus:     http.StatusOK,
+			expectedCnt:        1,
+			expectedTotal:      cutil.GetPtr(1),
+			expectedFirstEntry: &nvllps[0],
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1252,7 +1388,9 @@ func TestNVLinkLogicalPartitionHandler_GetAll(t *testing.T) {
 				}
 				if tc.expectedFirstEntry != nil {
 					require.NotEmpty(t, rsp)
+					assert.Equal(t, tc.expectedFirstEntry.ID.String(), rsp[0].ID)
 					assert.Equal(t, tc.expectedFirstEntry.Name, rsp[0].Name)
+					assert.EqualValues(t, tc.expectedFirstEntry.Labels, rsp[0].Labels)
 				}
 
 				for i := 0; i < tc.expectedCnt; i++ {

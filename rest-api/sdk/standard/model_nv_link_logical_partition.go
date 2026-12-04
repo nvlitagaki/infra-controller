@@ -27,6 +27,8 @@ type NVLinkLogicalPartition struct {
 	Id *string `json:"id,omitempty"`
 	// Name of the NVLink Logical Partition
 	Name *string `json:"name,omitempty"`
+	// String key-value pairs describing NVLink Logical Partition labels
+	Labels map[string]string `json:"labels,omitempty"`
 	// Optional description of the NVLink Logical Partition
 	Description NullableString `json:"description,omitempty"`
 	// ID of the Site the NVLink Logical Partition belongs to
@@ -124,6 +126,38 @@ func (o *NVLinkLogicalPartition) HasName() bool {
 // SetName gets a reference to the given string and assigns it to the Name field.
 func (o *NVLinkLogicalPartition) SetName(v string) {
 	o.Name = &v
+}
+
+// GetLabels returns the Labels field value if set, zero value otherwise.
+func (o *NVLinkLogicalPartition) GetLabels() map[string]string {
+	if o == nil || IsNil(o.Labels) {
+		var ret map[string]string
+		return ret
+	}
+	return o.Labels
+}
+
+// GetLabelsOk returns a tuple with the Labels field value if set, an empty map otherwise
+// and a boolean to check if the value has been set.
+func (o *NVLinkLogicalPartition) GetLabelsOk() (map[string]string, bool) {
+	if o == nil || IsNil(o.Labels) {
+		return map[string]string{}, false
+	}
+	return o.Labels, true
+}
+
+// HasLabels returns a boolean if a field has been set.
+func (o *NVLinkLogicalPartition) HasLabels() bool {
+	if o != nil && !IsNil(o.Labels) {
+		return true
+	}
+
+	return false
+}
+
+// SetLabels gets a reference to the given map[string]string and assigns it to the Labels field.
+func (o *NVLinkLogicalPartition) SetLabels(v map[string]string) {
+	o.Labels = v
 }
 
 // GetDescription returns the Description field value if set, zero value otherwise (both if not set or set to explicit null).
@@ -408,6 +442,9 @@ func (o NVLinkLogicalPartition) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Name) {
 		toSerialize["name"] = o.Name
+	}
+	if !IsNil(o.Labels) {
+		toSerialize["labels"] = o.Labels
 	}
 	if o.Description.IsSet() {
 		toSerialize["description"] = o.Description.Get()

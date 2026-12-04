@@ -23,7 +23,7 @@ func TestNVLinkLogicalPartition_ToProto(t *testing.T) {
 	id := uuid.New()
 	t.Run("includes description when set", func(t *testing.T) {
 		desc := "primary"
-		nvllp := &NVLinkLogicalPartition{ID: id, Name: "nvllp-a", Org: "org-1", Description: &desc}
+		nvllp := &NVLinkLogicalPartition{ID: id, Name: "nvllp-a", Org: "org-1", Description: &desc, Labels: Labels{"workload": "training"}}
 		got := nvllp.ToProto()
 		require.NotNil(t, got)
 		require.NotNil(t, got.Id)
@@ -33,6 +33,7 @@ func TestNVLinkLogicalPartition_ToProto(t *testing.T) {
 		require.NotNil(t, got.Config.Metadata)
 		assert.Equal(t, "nvllp-a", got.Config.Metadata.Name)
 		assert.Equal(t, "primary", got.Config.Metadata.Description)
+		assert.Equal(t, nvllp.Labels.ToProto(), got.Config.Metadata.Labels)
 	})
 
 	t.Run("populates metadata.name even when description is nil", func(t *testing.T) {
@@ -66,11 +67,12 @@ func TestNVLinkLogicalPartition_FromProto(t *testing.T) {
 			Id: &corev1.NVLinkLogicalPartitionId{Value: id.String()},
 			Config: &corev1.NVLinkLogicalPartitionConfig{
 				TenantOrganizationId: "org-1",
-				Metadata:             &corev1.Metadata{Name: "nvllp-a", Description: "primary"},
+				Metadata:             &corev1.Metadata{Name: "nvllp-a", Description: "primary", Labels: []*corev1.Label{{Key: "workload", Value: cutil.GetPtr("training")}}},
 			},
 		})
 		assert.Equal(t, id, nvllp.ID)
 		assert.Equal(t, "nvllp-a", nvllp.Name)
+		assert.Equal(t, Labels{"workload": "training"}, nvllp.Labels)
 		assert.Equal(t, "org-1", nvllp.Org)
 		require.NotNil(t, nvllp.Description)
 		assert.Equal(t, "primary", *nvllp.Description)
@@ -78,13 +80,14 @@ func TestNVLinkLogicalPartition_FromProto(t *testing.T) {
 
 	t.Run("clears Description when proto omits it", func(t *testing.T) {
 		desc := "existing"
-		nvllp := &NVLinkLogicalPartition{ID: uuid.New(), Name: "n", Description: &desc}
+		nvllp := &NVLinkLogicalPartition{ID: uuid.New(), Name: "n", Description: &desc, Labels: Labels{"old": "value"}}
 		nvllp.FromProto(&corev1.NVLinkLogicalPartition{
 			Config: &corev1.NVLinkLogicalPartitionConfig{
 				Metadata: &corev1.Metadata{Name: "n"},
 			},
 		})
 		assert.Nil(t, nvllp.Description)
+		assert.Empty(t, nvllp.Labels)
 	})
 
 	t.Run("preserves ID when proto Id is unparseable", func(t *testing.T) {
@@ -319,6 +322,14 @@ func TestNVLinkLogicalPartition_GetAll(t *testing.T) {
 
 		nvlinkLogicalPartitions = append(nvlinkLogicalPartitions, *nvllp)
 	}
+
+	nvllpDAO := NewNVLinkLogicalPartitionDAO(dbSession)
+	labeled, err := nvllpDAO.Update(ctx, nil, NVLinkLogicalPartitionUpdateInput{
+		NVLinkLogicalPartitionID: nvlinkLogicalPartitions[0].ID,
+		Labels:                   map[string]string{"workload": "training"},
+	})
+	require.NoError(t, err)
+	nvlinkLogicalPartitions[0] = *labeled
 
 	tests := []struct {
 		name               string
@@ -664,6 +675,22 @@ func TestNVLinkLogicalPartition_GetAll(t *testing.T) {
 			wantTotalCount: totalCount / 2,
 			wantErr:        false,
 		},
+		{
+			name:           "get all NVLinkLogicalPartitions searching by label key returns success",
+			fields:         fields{dbSession: dbSession},
+			args:           args{ctx: ctx, searchQuery: cutil.GetPtr("workload")},
+			wantCount:      1,
+			wantTotalCount: 1,
+			wantFirstEntry: &nvlinkLogicalPartitions[0],
+		},
+		{
+			name:           "get all NVLinkLogicalPartitions searching by label value returns success",
+			fields:         fields{dbSession: dbSession},
+			args:           args{ctx: ctx, searchQuery: cutil.GetPtr("training")},
+			wantCount:      1,
+			wantTotalCount: 1,
+			wantFirstEntry: &nvlinkLogicalPartitions[0],
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -692,6 +719,8 @@ func TestNVLinkLogicalPartition_GetAll(t *testing.T) {
 			)
 			if tt.wantErr {
 				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
 
 			assert.Equal(t, tt.wantCount, len(got))
@@ -703,7 +732,12 @@ func TestNVLinkLogicalPartition_GetAll(t *testing.T) {
 			}
 
 			if tt.wantFirstEntry != nil {
+				require.NotEmpty(t, got)
+				assert.Equal(t, tt.wantFirstEntry.ID, got[0].ID)
 				assert.Equal(t, tt.wantFirstEntry.Name, got[0].Name)
+				if tt.wantFirstEntry.Labels != nil {
+					assert.Equal(t, tt.wantFirstEntry.Labels, got[0].Labels)
+				}
 			}
 
 			if tt.verifyChildSpanner {
@@ -755,6 +789,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Create(t *testing.T) {
 		ctx         context.Context
 		name        string
 		description *string
+		labels      map[string]string
 		org         string
 		siteID      uuid.UUID
 		tenantID    uuid.UUID
@@ -780,6 +815,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Create(t *testing.T) {
 
 	nvllp := &NVLinkLogicalPartition{
 		Name:        "test-NVLinkLogicalPartition",
+		Labels:      Labels{"workload": "training"},
 		Description: cutil.GetPtr("Test NVLinkLogicalPartition"),
 		Org:         tn.Org,
 		SiteID:      st.ID,
@@ -808,6 +844,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Create(t *testing.T) {
 				ctx:         ctx,
 				name:        nvllp.Name,
 				description: nvllp.Description,
+				labels:      nvllp.Labels,
 				org:         nvllp.Org,
 				tenantID:    nvllp.TenantID,
 				siteID:      nvllp.SiteID,
@@ -817,6 +854,32 @@ func TestNVLinkLogicalPartitionSQLDAO_Create(t *testing.T) {
 			want:               nvllp,
 			wantErr:            false,
 			verifyChildSpanner: true,
+		},
+		{
+			name: "create without labels stores empty labels",
+			fields: fields{
+				dbSession: dbSession,
+			},
+			args: args{
+				ctx:         ctx,
+				name:        "test-unlabeled-NVLinkLogicalPartition",
+				description: nvllp.Description,
+				org:         nvllp.Org,
+				tenantID:    nvllp.TenantID,
+				siteID:      nvllp.SiteID,
+				status:      nvllp.Status,
+				createdBy:   User{ID: nvllp.CreatedBy},
+			},
+			want: &NVLinkLogicalPartition{
+				Name:        "test-unlabeled-NVLinkLogicalPartition",
+				Labels:      Labels{},
+				Description: nvllp.Description,
+				Org:         nvllp.Org,
+				SiteID:      nvllp.SiteID,
+				TenantID:    nvllp.TenantID,
+				Status:      nvllp.Status,
+				CreatedBy:   nvllp.CreatedBy,
+			},
 		},
 		{
 			name: "create with invalid status returns error",
@@ -847,6 +910,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Create(t *testing.T) {
 				NVLinkLogicalPartitionCreateInput{
 					Name:        tt.args.name,
 					Description: tt.args.description,
+					Labels:      tt.args.labels,
 					TenantOrg:   tt.args.org,
 					SiteID:      tt.args.siteID,
 					TenantID:    tt.args.tenantID,
@@ -860,6 +924,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Create(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.want.Name, got.Name)
+			assert.Equal(t, tt.want.Labels, got.Labels)
 			assert.Equal(t, *tt.want.Description, *got.Description)
 			assert.Equal(t, tt.want.Org, got.Org)
 			assert.Equal(t, tt.want.SiteID, got.SiteID)
@@ -896,6 +961,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Update(t *testing.T) {
 
 	uNVLinkLogicalPartition := &NVLinkLogicalPartition{
 		Name:            "test-updated",
+		Labels:          Labels{"owner": "tenant"},
 		Description:     cutil.GetPtr("Test Updated"),
 		Status:          NVLinkLogicalPartitionStatusReady,
 		IsMissingOnSite: true,
@@ -912,6 +978,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Update(t *testing.T) {
 		id              uuid.UUID
 		name            *string
 		description     *string
+		labels          map[string]string
 		Status          NVLinkLogicalPartitionStatus
 		IsMissingOnSite bool
 	}
@@ -933,6 +1000,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Update(t *testing.T) {
 				id:              nvllp.ID,
 				name:            &uNVLinkLogicalPartition.Name,
 				description:     uNVLinkLogicalPartition.Description,
+				labels:          uNVLinkLogicalPartition.Labels,
 				Status:          uNVLinkLogicalPartition.Status,
 				IsMissingOnSite: uNVLinkLogicalPartition.IsMissingOnSite,
 			},
@@ -968,6 +1036,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Update(t *testing.T) {
 					NVLinkLogicalPartitionID: tt.args.id,
 					Name:                     tt.args.name,
 					Description:              tt.args.description,
+					Labels:                   tt.args.labels,
 					Status:                   &tt.args.Status,
 					IsMissingOnSite:          &tt.args.IsMissingOnSite,
 				},
@@ -981,6 +1050,7 @@ func TestNVLinkLogicalPartitionSQLDAO_Update(t *testing.T) {
 			fmt.Printf("\ngot ID: %v, Created: %v, Updated: %v", got.ID.String(), got.Created, got.Updated)
 
 			assert.Equal(t, tt.want.Name, got.Name)
+			assert.Equal(t, tt.want.Labels, got.Labels)
 			assert.Equal(t, *tt.want.Description, *got.Description)
 			assert.Equal(t, tt.want.Status, got.Status)
 			assert.NotEqualValues(t, got.Updated, nvllp.Updated)
