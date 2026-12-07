@@ -54,12 +54,16 @@ type PageRequest struct {
 
 // Validate ensure the values passed in request are acceptable
 func (pr *PageRequest) Validate(orderByFields []string) error {
+	// Min treats an explicit 0 as empty and skips it; NilOrNotEmpty rejects it
+	// while still allowing an omitted parameter to take its default.
 	err := validation.ValidateStruct(pr,
 		validation.Field(&pr.PageNumber,
+			validation.NilOrNotEmpty.Error("must be greater than 0"),
 			validation.Min(1).Error("must be greater than 0"),
 			validation.Max(MaxPageNumber).Error(fmt.Sprintf("must be less than or equal to: %v", MaxPageNumber)),
 		),
 		validation.Field(&pr.PageSize,
+			validation.NilOrNotEmpty.Error("must be greater than 0"),
 			validation.Min(1).Error("must be greater than 0"),
 			validation.Max(MaxPageSize).Error(fmt.Sprintf("must be less than or equal to: %v", MaxPageSize)),
 		),
@@ -72,11 +76,11 @@ func (pr *PageRequest) Validate(orderByFields []string) error {
 		return err
 	}
 
-	if pr.PageNumber == nil || *pr.PageNumber == 0 {
+	if pr.PageNumber == nil {
 		pr.PageNumber = cutil.GetPtr(1)
 	}
 
-	if pr.PageSize == nil || *pr.PageSize == 0 {
+	if pr.PageSize == nil {
 		pr.PageSize = cutil.GetPtr(cdbp.DefaultLimit)
 	}
 

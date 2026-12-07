@@ -659,6 +659,28 @@ func TestGetAllTrayHandler_Handle(t *testing.T) {
 			wantErr:        true,
 		},
 		{
+			name:   "failure - invalid pagination (zero pageNumber)",
+			reqOrg: org,
+			user:   providerUser,
+			queryParams: map[string]string{
+				"siteId":     site.ID.String(),
+				"pageNumber": "0",
+			},
+			expectedStatus: http.StatusBadRequest,
+			wantErr:        true,
+		},
+		{
+			name:   "failure - invalid pagination (zero pageSize)",
+			reqOrg: org,
+			user:   providerUser,
+			queryParams: map[string]string{
+				"siteId":   site.ID.String(),
+				"pageSize": "0",
+			},
+			expectedStatus: http.StatusBadRequest,
+			wantErr:        true,
+		},
+		{
 			name:   "failure - invalid type",
 			reqOrg: org,
 			user:   providerUser,

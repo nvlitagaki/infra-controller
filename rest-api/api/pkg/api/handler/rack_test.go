@@ -565,6 +565,28 @@ func TestGetAllRackHandler_Handle(t *testing.T) {
 			expectedStatus: http.StatusBadRequest,
 			wantErr:        true,
 		},
+		{
+			name:   "failure - invalid pagination (zero pageNumber)",
+			reqOrg: org,
+			user:   providerUser,
+			queryParams: map[string]string{
+				"siteId":     site.ID.String(),
+				"pageNumber": "0",
+			},
+			expectedStatus: http.StatusBadRequest,
+			wantErr:        true,
+		},
+		{
+			name:   "failure - invalid pagination (zero pageSize)",
+			reqOrg: org,
+			user:   providerUser,
+			queryParams: map[string]string{
+				"siteId":   site.ID.String(),
+				"pageSize": "0",
+			},
+			expectedStatus: http.StatusBadRequest,
+			wantErr:        true,
+		},
 	}
 
 	for _, tt := range tests {

@@ -79,6 +79,28 @@ func TestPageRequest_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "test Page Request validate error, zero page number",
+			fields: fields{
+				PageNumber: cutil.GetPtr(0),
+				PageSize:   cutil.GetPtr(10),
+			},
+			args: args{
+				orderByFields: []string{"name"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "test Page Request validate error, zero page size",
+			fields: fields{
+				PageNumber: cutil.GetPtr(1),
+				PageSize:   cutil.GetPtr(0),
+			},
+			args: args{
+				orderByFields: []string{"name"},
+			},
+			wantErr: true,
+		},
+		{
 			name: "test Page Request validate error, page too large",
 			fields: fields{
 				PageNumber: cutil.GetPtr(-1),
@@ -89,6 +111,21 @@ func TestPageRequest_Validate(t *testing.T) {
 				orderByFields: []string{"name"},
 			},
 			wantErr: true,
+		},
+		{
+			name: "test Page Request validate success, smallest page number and size",
+			fields: fields{
+				PageNumber: cutil.GetPtr(1),
+				PageSize:   cutil.GetPtr(1),
+			},
+			args: args{
+				orderByFields: []string{"name"},
+			},
+			want: &PageRequest{
+				Offset: cutil.GetPtr(0),
+				Limit:  cutil.GetPtr(1),
+			},
+			wantErr: false,
 		},
 		{
 			name: "test Page Request validate success, largest page number and size",
